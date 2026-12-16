@@ -1,0 +1,792 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+<meta name="theme-color" content="#0e1a2b">
+<meta name="apple-mobile-web-app-capable" content="yes">
+<meta name="apple-mobile-web-app-status-bar-style" content="black-translucent">
+<meta name="apple-mobile-web-app-title" content="Duobeacon">
+<title>Duobeacon</title>
+<link rel="manifest" href="manifest.json">
+<link rel="apple-touch-icon" href="icon-192.png">
+<link rel="icon" href="icon.svg" type="image/svg+xml">
+<link rel="stylesheet" href="https://unpkg.com/leaflet@1.9.4/dist/leaflet.css">
+<script>
+(function(){try{var th=localStorage.getItem("duobeacon.theme");
+if(!th) th=matchMedia("(prefers-color-scheme: dark)").matches?"dark":"light";
+document.documentElement.dataset.theme=th;}catch(e){}})();
+</script>
+<style>
+:root{
+  --ink:#0e1a2b; --ink2:#43536a; --muted:#7b8798;
+  --paper:#f7f5ef; --card:#fffdf8; --line:#e7e1d3;
+  --accent:#e4572e; --accent-soft:#fdeee7;
+  --good:#1e8a5a; --good-soft:#e4f3ea;
+  --shadow:0 18px 50px rgba(14,26,43,.22);
+  --radius:22px;
+  --surface:rgba(255,253,248,.94); --surface-solid:#fff; --stat-bg:#f4f0e4;
+  --border-soft:rgba(231,225,211,.92);
+}
+:root[data-theme="dark"]{
+  --ink:#eef2f8; --ink2:#b9c4d4; --muted:#8b98ac;
+  --paper:#0b1420; --card:#121e2e; --line:#24344a;
+  --accent:#ff7a4d; --accent-soft:#3a241b;
+  --good:#3ecf8e; --good-soft:#123527;
+  --shadow:0 18px 50px rgba(0,0,0,.55);
+  --surface:rgba(18,30,46,.94); --surface-solid:#16263a; --stat-bg:#16263a;
+  --border-soft:rgba(36,52,74,.95);
+}
+:root[data-theme="dark"] .leaflet-tile-pane{filter:invert(1) hue-rotate(180deg) brightness(.92) contrast(.9)}
+:root[data-theme="dark"] .src-google{background:#1b2c4d;color:#8db4ff}
+:root[data-theme="dark"] .pill.stale{background:#3a2f16;color:#e8b34b}
+:root[data-theme="dark"] .pill.off{background:#3d2018;color:#ff9d7a}
+:root[data-theme="dark"] .danger{background:#3d2018!important;color:#ff9d7a!important;border-color:#5c3122!important}
+:focus-visible{outline:3px solid var(--accent);outline-offset:2px;border-radius:8px}
+*{box-sizing:border-box;-webkit-tap-highlight-color:transparent}
+html,body{height:100%;margin:0}
+body{
+  font-family:-apple-system,BlinkMacSystemFont,"SF Pro Text","Segoe UI",Inter,Roboto,sans-serif;
+  color:var(--ink);background:var(--paper);overflow:hidden;
+}
+#map{position:fixed;inset:0;z-index:0;background:#e9e6da}
+.leaflet-container{font:inherit}
+.leaflet-control-attribution{font-size:9px;background:rgba(255,253,248,.75)!important;color:#8a93a3}
+.leaflet-control-attribution a{color:#8a93a3}
+.leaflet-control-zoom{border:0!important;box-shadow:0 6px 20px rgba(14,26,43,.18)!important;border-radius:14px!important;overflow:hidden}
+.leaflet-control-zoom a{width:40px!important;height:40px!important;line-height:40px!important;color:var(--ink)!important;border:0!important}
+
+.topbar{
+  position:fixed;z-index:600;top:calc(env(safe-area-inset-top) + 12px);left:12px;right:12px;
+  display:flex;align-items:center;gap:10px;pointer-events:none;
+}
+.brand{
+  pointer-events:auto;display:flex;align-items:center;gap:10px;
+  background:var(--surface);backdrop-filter:blur(14px);
+  border:1px solid var(--border-soft);border-radius:999px;
+  padding:8px 16px 8px 9px;box-shadow:0 10px 30px rgba(14,26,43,.16);
+}
+.brand .dot{
+  width:30px;height:30px;border-radius:50%;background:#0e1a2b;
+  display:grid;place-items:center;color:#fff;flex:none;
+}
+.brand h1{font-size:17px;margin:0;letter-spacing:-.02em;font-weight:750}
+.brand small{display:block;font-size:11px;color:var(--muted);font-weight:600;margin-top:1px}
+.top-actions{margin-left:auto;display:flex;gap:8px;pointer-events:auto}
+.icon-btn{
+  width:44px;height:44px;border-radius:50%;border:1px solid var(--border-soft);
+  background:var(--surface);backdrop-filter:blur(14px);color:var(--ink);
+  display:grid;place-items:center;cursor:pointer;box-shadow:0 10px 30px rgba(14,26,43,.16);
+  transition:transform .15s ease;
+}
+.icon-btn:active{transform:scale(.94)}
+.icon-btn.spinning svg{animation:spin 1s linear infinite}
+@keyframes spin{to{transform:rotate(360deg)}}
+
+.sheet{
+  position:fixed;z-index:600;left:12px;right:12px;
+  bottom:calc(env(safe-area-inset-bottom) + 12px);
+  background:var(--surface);backdrop-filter:blur(18px);
+  border:1px solid var(--border-soft);border-radius:var(--radius);
+  box-shadow:var(--shadow);padding:18px 18px 14px;
+  max-height:52dvh;overflow:auto;overscroll-behavior:contain;
+}
+.grab{width:42px;height:5px;border-radius:99px;background:#ddd5c3;margin:-6px auto 14px}
+.tag-row{display:flex;align-items:center;gap:14px}
+.tag-avatar{
+  width:54px;height:54px;border-radius:18px;flex:none;
+  background:linear-gradient(145deg,#16283f,#0e1a2b);color:#ffb59d;
+  display:grid;place-items:center;box-shadow:inset 0 1px 0 rgba(255,255,255,.15);
+}
+.tag-name{font-size:21px;font-weight:780;letter-spacing:-.025em;margin:0}
+.tag-sub{color:var(--ink2);font-size:13.5px;margin-top:3px;line-height:1.35}
+.pill{
+  margin-left:auto;flex:none;display:inline-flex;align-items:center;gap:7px;
+  font-size:12px;font-weight:750;padding:7px 11px;border-radius:999px;
+  background:var(--good-soft);color:var(--good);
+}
+.pill .pulse{width:8px;height:8px;border-radius:50%;background:var(--good);animation:pulse 2s infinite}
+.pill.stale{background:#f3ead9;color:#9a6a1c}.pill.stale .pulse{background:#c98a1b;animation:none}
+.pill.off{background:#f6e3dd;color:#b23c17}.pill.off .pulse{background:var(--accent);animation:none}
+@keyframes pulse{0%{box-shadow:0 0 0 0 rgba(30,138,90,.45)}70%{box-shadow:0 0 0 8px rgba(30,138,90,0)}100%{box-shadow:0 0 0 0 rgba(30,138,90,0)}}
+
+.stats{display:grid;grid-template-columns:1fr 1fr 1fr;gap:10px;margin-top:16px}
+.stat{background:var(--stat-bg);border:1px solid var(--line);border-radius:16px;padding:11px 12px;min-width:0}
+.stat label{display:block;font-size:10.5px;font-weight:750;letter-spacing:.06em;text-transform:uppercase;color:var(--muted);margin-bottom:4px}
+.stat strong{font-size:15px;letter-spacing:-.01em;white-space:nowrap;overflow:hidden;text-overflow:ellipsis;display:block}
+.stat span{font-size:12px;color:var(--ink2)}
+
+.actions{display:grid;grid-template-columns:1.25fr 1fr 1fr;gap:10px;margin-top:14px}
+.btn{
+  appearance:none;border:0;border-radius:15px;padding:13px 10px;cursor:pointer;
+  font:inherit;font-size:14.5px;font-weight:750;letter-spacing:-.01em;
+  display:flex;align-items:center;justify-content:center;gap:8px;text-decoration:none;
+  transition:transform .15s ease,opacity .15s ease;
+}
+.btn:active{transform:scale(.97)}
+.btn.primary{background:var(--accent);color:#fff;box-shadow:0 10px 24px rgba(228,87,46,.32)}
+.btn.ghost{background:var(--surface-solid);border:1px solid var(--line);color:var(--ink)}
+.btn[disabled]{opacity:.45;pointer-events:none}
+
+.history{margin-top:18px}
+.history-head{display:flex;align-items:baseline;justify-content:space-between;margin-bottom:8px}
+.history-head h2{font-size:15px;margin:0;letter-spacing:-.01em}
+.history-head span{font-size:12px;color:var(--muted);font-weight:650}
+.hist-item{
+  display:flex;gap:12px;padding:10px 2px;border-top:1px solid var(--line);cursor:pointer;
+}
+.hist-item:first-of-type{border-top:0}
+.hist-dot{width:11px;height:11px;border-radius:50%;background:#fff;border:3px solid var(--accent);margin-top:4px;flex:none}
+.hist-item.older .hist-dot{border-color:#c9bfa6}
+.hist-main{flex:1;min-width:0}
+.hist-main strong{font-size:14px;display:block}
+.hist-main span{font-size:12.5px;color:var(--ink2)}
+.hist-acc{font-size:12px;color:var(--muted);font-weight:700;white-space:nowrap}
+.src-badge{
+  display:inline-block;font-size:10px;font-weight:800;letter-spacing:.05em;
+  text-transform:uppercase;padding:2px 7px;border-radius:999px;vertical-align:2px;
+  margin-left:7px;
+}
+.src-apple{background:var(--accent-soft);color:var(--accent)}
+.src-google{background:#e3ecfd;color:#2b5fc7}
+.google-status{font-size:12px;color:var(--muted);font-weight:600}
+
+.empty{text-align:center;padding:10px 6px 4px}
+.empty h2{font-size:20px;margin:8px 0 6px;letter-spacing:-.02em}
+.empty p{color:var(--ink2);font-size:14px;line-height:1.5;margin:0 auto 16px;max-width:340px}
+.empty .btn{width:100%}
+.note{font-size:12px;color:var(--muted);line-height:1.45;margin-top:12px;text-align:center}
+
+.toast{
+  background:#0e1a2b;position:fixed;z-index:900;left:50%;transform:translate(-50%,16px);
+  bottom:calc(env(safe-area-inset-bottom) + 18px);
+  color:#fff;font-size:13.5px;font-weight:650;
+  padding:12px 18px;border-radius:999px;box-shadow:var(--shadow);
+  opacity:0;pointer-events:none;transition:.25s ease;max-width:calc(100vw - 32px);text-align:center;
+}
+.toast.show{opacity:1;transform:translate(-50%,0)}
+
+.modal-back{
+  position:fixed;inset:0;z-index:800;background:rgba(14,26,43,.45);backdrop-filter:blur(6px);
+  display:none;align-items:flex-end;justify-content:center;
+}
+.modal-back.open{display:flex}
+.modal{
+  background:var(--card);width:min(560px,100%);max-height:88dvh;overflow:auto;
+  border-radius:26px 26px 0 0;padding:22px 20px calc(env(safe-area-inset-bottom) + 20px);
+  animation:rise .28s cubic-bezier(.2,.9,.25,1);
+}
+@keyframes rise{from{transform:translateY(36px);opacity:.4}to{transform:none;opacity:1}}
+.modal h2{margin:0 0 4px;font-size:21px;letter-spacing:-.025em}
+.modal .sub{color:var(--ink2);font-size:13.5px;line-height:1.5;margin:0 0 16px}
+.field{margin-bottom:13px}
+.field label{display:block;font-size:12px;font-weight:750;letter-spacing:.05em;text-transform:uppercase;color:var(--muted);margin-bottom:6px}
+.field input,.field select{
+  width:100%;font:inherit;font-size:15px;padding:13px 14px;border-radius:14px;
+  border:1px solid var(--line);background:var(--surface-solid);color:var(--ink);outline:none;
+}
+.field input:focus{border-color:var(--accent);box-shadow:0 0 0 3px var(--accent-soft)}
+.modal .btn{width:100%;margin-top:6px}
+.danger{background:#fbeae4!important;color:#b23c17!important;border:1px solid #f2c9bb!important}
+
+.tag-pin{
+  width:34px;height:34px;border-radius:50% 50% 50% 6px;transform:rotate(-45deg);
+  background:var(--accent);border:3px solid #fff;
+  box-shadow:0 10px 24px rgba(14,26,43,.35);display:grid;place-items:center;
+}
+.tag-pin i{width:11px;height:11px;border-radius:50%;background:#fff;display:block}
+.hist-pin{width:13px;height:13px;border-radius:50%;background:#fff;border:3px solid #a99e83;box-shadow:0 3px 10px rgba(14,26,43,.25)}
+
+@media (min-width:820px){
+  .sheet{left:auto;right:20px;bottom:20px;width:420px;max-height:calc(100dvh - 110px)}
+  .topbar{left:20px;right:20px;top:20px}
+  .modal-back{align-items:center}
+  .modal{border-radius:26px}
+}
+@media (prefers-reduced-motion:reduce){
+  *{animation:none!important;transition:none!important}
+}
+</style>
+</head>
+<body>
+<div id="map" aria-label="Tag location map"></div>
+
+<header class="topbar">
+  <div class="brand">
+    <span class="dot" aria-hidden="true">
+      <svg width="16" height="16" viewBox="0 0 24 24" fill="none"><path d="M12 21s7-5.5 7-11a7 7 0 1 0-14 0c0 5.5 7 11 7 11Z" stroke="currentColor" stroke-width="2"/><circle cx="12" cy="10" r="2.6" fill="currentColor"/></svg>
+    </span>
+    <div><h1>Duobeacon</h1><small id="brandSub">Your tag, on your map</small></div>
+  </div>
+  <div class="top-actions">
+    <button class="icon-btn" id="locateBtn" title="Centre on tag" aria-label="Centre on tag">
+      <svg width="20" height="20" viewBox="0 0 24 24" fill="none"><circle cx="12" cy="12" r="3.2" fill="currentColor"/><path d="M12 2v3M12 19v3M2 12h3M19 12h3" stroke="currentColor" stroke-width="2" stroke-linecap="round"/><circle cx="12" cy="12" r="7" stroke="currentColor" stroke-width="1.6"/></svg>
+    </button>
+    <button class="icon-btn" id="refreshBtn" title="Refresh location" aria-label="Refresh location">
+      <svg width="20" height="20" viewBox="0 0 24 24" fill="none"><path d="M20 12a8 8 0 1 1-2.34-5.66M20 4v4h-4" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"/></svg>
+    </button>
+    <button class="icon-btn" id="themeBtn" title="Toggle dark mode" aria-label="Toggle dark mode"><svg width="20" height="20" viewBox="0 0 24 24" fill="none" aria-hidden="true"><path d="M20 13.2A8.5 8.5 0 1 1 10.8 4 6.8 6.8 0 0 0 20 13.2Z" stroke="currentColor" stroke-width="1.9" stroke-linejoin="round"/></svg></button>
+    <button class="icon-btn" id="settingsBtn" title="Settings" aria-label="Settings">
+      <svg width="20" height="20" viewBox="0 0 24 24" fill="none"><circle cx="12" cy="12" r="3.2" stroke="currentColor" stroke-width="2"/><path d="M12 2.8v3M12 18.2v3M2.8 12h3M18.2 12h3M5.5 5.5l2.1 2.1M16.4 16.4l2.1 2.1M18.5 5.5l-2.1 2.1M7.6 16.4l-2.1 2.1" stroke="currentColor" stroke-width="2" stroke-linecap="round"/></svg>
+    </button>
+  </div>
+</header>
+
+<main class="sheet" id="sheet"></main>
+
+<div class="modal-back" id="settingsBack" role="dialog" aria-modal="true" aria-label="Settings">
+  <div class="modal">
+    <div class="grab"></div>
+    <h2>Settings</h2>
+    <p class="sub">Your tag key stays in this browser. Apple reports are fetched from your own server and decrypted here, on your device. Google reports are decrypted on your server and merged in.</p>
+    <p class="sub google-status" id="googleStatus">Google Find Hub: checking…</p>
+    <div class="field">
+      <label for="tagNameInput">Tag name</label>
+      <input id="tagNameInput" type="text" placeholder="Duobeacon" autocomplete="off">
+    </div>
+    <div class="field">
+      <label for="daysInput">History</label>
+      <select id="daysInput">
+        <option value="1">Last 24 hours</option>
+        <option value="3">Last 3 days</option>
+        <option value="7" selected>Last 7 days</option>
+      </select>
+    </div>
+    <button class="btn primary" id="saveSettingsBtn">Save settings</button>
+    <button class="btn ghost" id="importAgainBtn">Import a different key file</button>
+    <button class="btn danger" id="removeKeyBtn">Remove tag from this device</button>
+    <button class="btn ghost" id="closeSettingsBtn">Close</button>
+  </div>
+</div>
+
+<input type="file" id="fileInput" accept=".json,application/json" hidden>
+<div class="toast" id="toast" role="status"></div>
+
+<script src="https://unpkg.com/leaflet@1.9.4/dist/leaflet.js"></script>
+<script>
+"use strict";
+/* ---------- storage ---------- */
+const LS = {
+  get(k, d){ try{ const v = localStorage.getItem("duobeacon."+k); return v===null?d:JSON.parse(v);}catch(e){return d;} },
+  set(k, v){ localStorage.setItem("duobeacon."+k, JSON.stringify(v)); },
+  del(k){ localStorage.removeItem("duobeacon."+k); }
+};
+
+/* ---------- P-224 crypto (Find My report decryption) ---------- */
+const P = (1n<<224n) - (1n<<96n) + 1n;
+const A = P - 3n;
+const B = BigInt("0xb4050a850c04b3abf54132565044b0b7d7bfd8ba270b39432355ffb4");
+const GX = BigInt("0xb70e0cbd6bb4bf7f321390b94a03c1d356c21122343280d6115c1d21");
+const GY = BigInt("0xbd376388b5f723fb4c22dfe6cd4375a05a07476444d5819985007e34");
+const mod = (n) => ((n % P) + P) % P;
+function modInv(n){
+  let [a, b] = [mod(n), P], [x, y] = [1n, 0n];
+  while (b !== 0n){ const q = a / b; [a, b] = [b, a - q*b]; [x, y] = [y, x - q*y]; }
+  return mod(x);
+}
+function pointAdd(p1, p2){
+  if (!p1) return p2; if (!p2) return p1;
+  const [x1,y1] = p1, [x2,y2] = p2;
+  let m;
+  if (x1 === x2){
+    if (mod(y1 + y2) === 0n) return null;
+    m = mod((3n*x1*x1 + A) * modInv(2n*y1));
+  } else {
+    m = mod((y2 - y1) * modInv(x2 - x1));
+  }
+  const x3 = mod(m*m - x1 - x2);
+  return [x3, mod(m*(x1 - x3) - y1)];
+}
+function pointMul(k, point){
+  let result = null, addend = point;
+  while (k > 0n){
+    if (k & 1n) result = pointAdd(result, addend);
+    addend = pointAdd(addend, addend);
+    k >>= 1n;
+  }
+  return result;
+}
+const bytesToBig = (bytes) => bytes.reduce((acc,b)=> (acc<<8n) + BigInt(b), 0n);
+function bigToBytes(n, len){
+  const out = new Uint8Array(len);
+  for (let i=len-1;i>=0;i--){ out[i] = Number(n & 0xffn); n >>= 8n; }
+  return out;
+}
+const b64ToBytes = (s) => Uint8Array.from(atob(s), c => c.charCodeAt(0));
+const bytesToB64 = (bytes) => btoa(String.fromCharCode(...bytes));
+async function sha256(bytes){
+  return new Uint8Array(await crypto.subtle.digest("SHA-256", bytes));
+}
+async function hashedIdForPrivateKey(privB64){
+  const priv = bytesToBig(b64ToBytes(privB64));
+  const pub = pointMul(priv, [GX, GY]);
+  const advKey = bigToBytes(pub[0], 28);
+  return bytesToB64(await sha256(advKey));
+}
+async function decryptReport(payloadB64, privB64){
+  let payload = b64ToBytes(payloadB64);
+  if (payload.length > 88){
+    const m = new Uint8Array(payload.length - 1);
+    m.set(payload.subarray(0,4), 0);
+    m.set(payload.subarray(5), 4);
+    payload = m;
+  }
+  const view = new DataView(payload.buffer, payload.byteOffset, payload.byteLength);
+  const seen = view.getInt32(0, false);
+  const timestamp = new Date(Date.UTC(2001,0,1) + seen*1000);
+  const confidence = payload[4];
+  const ephemeral = payload.subarray(5, 62);
+  const encData = payload.subarray(62, 72);
+  const tag = payload.subarray(72);
+
+  const ephPoint = [bytesToBig(ephemeral.subarray(1,29)), bytesToBig(ephemeral.subarray(29,57))];
+  const priv = bytesToBig(b64ToBytes(privB64));
+  const shared = pointMul(priv, ephPoint);
+  const sharedBytes = bigToBytes(shared[0], 28);
+
+  const kdfInput = new Uint8Array(28 + 4 + ephemeral.length);
+  kdfInput.set(sharedBytes, 0);
+  new DataView(kdfInput.buffer).setUint32(28, 1, false);
+  kdfInput.set(ephemeral, 32);
+  const derived = await sha256(kdfInput);
+
+  const key = await crypto.subtle.importKey("raw", derived.subarray(0,16), "AES-GCM", false, ["decrypt"]);
+  const cipherWithTag = new Uint8Array(encData.length + tag.length);
+  cipherWithTag.set(encData, 0); cipherWithTag.set(tag, encData.length);
+  const plain = new Uint8Array(await crypto.subtle.decrypt(
+    {name:"AES-GCM", iv: derived.subarray(16,32), tagLength: tag.length*8}, key, cipherWithTag));
+
+  const pv = new DataView(plain.buffer, plain.byteOffset, plain.byteLength);
+  let lat = pv.getInt32(0,false)/1e7;
+  let lon = pv.getInt32(4,false)/1e7;
+  const correction = 0xFFFFFFFF/1e7;
+  if (lat > 90) lat -= correction; if (lat < -90) lat += correction;
+  if (lon > 180) lon -= correction; if (lon < -180) lon += correction;
+  const accuracy = pv.getUint8(8);
+  const status = pv.getUint8(9);
+  const battery = ["Good","Medium","Low","Critical"][status >> 6] || null;
+  return {lat, lon, accuracy, timestamp, confidence, battery, sources:["apple"]};
+}
+
+/* ---------- app state ---------- */
+const state = {
+  tag: LS.get("tag", null),            // {name, privateKey, additionalKeys:[]}
+  days: LS.get("days", 7),
+  reports: [],
+  loading: false,
+  error: null,
+  lastFetch: null,
+  google: {status:null, lastFetch:null, error:null}  // null = not checked yet
+};
+
+function googleStatusText(){
+  const g = state.google;
+  if (!g.status) return "Google Find Hub: checking…";
+  if (g.status === "ok") return "Google Find Hub: connected" +
+    (g.lastFetch ? " · updated " + relTime(new Date(g.lastFetch)) : "");
+  if (g.status === "not_registered") return "Google Find Hub: not set up yet";
+  if (g.status === "no_data") return "Google Find Hub: connected, no reports yet";
+  if (g.status === "unavailable") return "Google Find Hub: not available on server yet";
+  return "Google Find Hub: " + (g.error || "error, will retry");
+}
+
+const map = L.map("map", {zoomControl:false, attributionControl:true})
+  .setView([31.3260, 75.5762], 12);
+L.control.zoom({position:"bottomleft"}).addTo(map);
+L.tileLayer("https://tile.openstreetmap.org/{z}/{x}/{y}.png", {
+  attribution:'&copy; <a href="https://www.openstreetmap.org/copyright">OpenStreetMap</a> contributors', maxZoom:19
+}).addTo(map);
+let mainMarker = null, accuracyCircle = null, historyLayer = L.layerGroup().addTo(map);
+
+const $ = (id) => document.getElementById(id);
+const sheet = $("sheet");
+let toastTimer = null;
+function toast(msg){
+  const t = $("toast"); t.textContent = msg; t.classList.add("show");
+  clearTimeout(toastTimer); toastTimer = setTimeout(()=>t.classList.remove("show"), 3400);
+}
+function esc(s){ return String(s).replace(/[&<>"']/g, c => ({"&":"&amp;","<":"&lt;",">":"&gt;",'"':"&quot;","'":"&#39;"}[c])); }
+function relTime(date){
+  const s = Math.max(0, Math.floor((Date.now() - date.getTime())/1000));
+  if (s < 60) return "just now";
+  const m = Math.floor(s/60); if (m < 60) return m + (m===1?" min ago":" mins ago");
+  const h = Math.floor(m/60); if (h < 24) return h + (h===1?" hour ago":" hours ago");
+  const d = Math.floor(h/24); return d + (d===1?" day ago":" days ago");
+}
+function fmtTime(date){
+  const today = new Date(), sameDay = date.toDateString() === today.toDateString();
+  const time = date.toLocaleTimeString([], {hour:"numeric", minute:"2-digit"});
+  return sameDay ? "Today, " + time
+    : date.toLocaleDateString([], {day:"numeric", month:"short"}) + ", " + time;
+}
+function freshness(report){
+  if (!report) return ["off","No signal yet"];
+  const ageMin = (Date.now() - report.timestamp.getTime())/60000;
+  if (ageMin <= 30) return ["", "Live"];
+  if (ageMin <= 180) return ["stale", "Seen " + relTime(report.timestamp)];
+  return ["off", "Last seen " + relTime(report.timestamp)];
+}
+
+function smartEstimate(reports){
+  if (!reports.length) return null;
+  const latest = reports[0];
+  // only reports near in time to the newest one, so a moving tag is not dragged back
+  let pool = reports.filter(r => (latest.timestamp - r.timestamp) <= 60*60000).slice(0, 20);
+  if (!pool.length) pool = [latest];
+  // drop far outliers from the median point when we have enough reports
+  if (pool.length >= 4){
+    const lats=[...pool].map(r=>r.lat).sort((a,b)=>a-b);
+    const lons=[...pool].map(r=>r.lon).sort((a,b)=>a-b);
+    const mLat=lats[Math.floor(lats.length/2)], mLon=lons[Math.floor(lons.length/2)];
+    const near=pool.filter(r=>{
+      const dy=(r.lat-mLat)*111320, dx=(r.lon-mLon)*111320*Math.cos(mLat*Math.PI/180);
+      return Math.hypot(dx,dy) <= 300;
+    });
+    if (near.length >= 3) pool = near;
+  }
+  let wSum=0, lat=0, lon=0;
+  for (const r of pool){
+    const ageMin=(latest.timestamp-r.timestamp)/60000;
+    const recency=Math.pow(0.5, ageMin/30);              // half weight every 30 min
+    const conf=0.4 + (r.confidence||0)*0.3;               // confidence 0..3
+    const acc=Math.max(r.accuracy||80, 8);
+    const w=recency*conf/(acc*acc);                       // sharp reports dominate
+    wSum+=w; lat+=r.lat*w; lon+=r.lon*w;
+  }
+  lat/=wSum; lon/=wSum;
+  // effective accuracy shrinks as independent reports agree
+  const best=Math.min(...pool.map(r=>Math.max(r.accuracy||80,8)));
+  const eff=Math.max(10, Math.round(best/Math.sqrt(Math.min(pool.length,9))));
+  return {lat, lon, accuracy:eff, count:pool.length, latest};
+}
+
+function render(){
+  const gs = $("googleStatus");
+  if (gs) gs.textContent = googleStatusText();
+  const tag = state.tag;
+  $("brandSub").textContent = tag ? "Tracking " + tag.name : "Your tag, on your map";
+  if (!tag){
+    sheet.innerHTML = `
+      <div class="grab"></div>
+      <div class="empty">
+        <h2>Add your tag</h2>
+        <p>Import the <strong>duobeacon_devices.json</strong> file you created with the key generator. It is saved on your own server, behind your site password, so your phone and PC load it automatically.</p>
+        <button class="btn primary" id="importBtn">Import key file</button>
+        <p class="note">Reports are fetched from your own server and decrypted in this browser.</p>
+      </div>`;
+    $("importBtn").onclick = () => $("fileInput").click();
+    return;
+  }
+  const latest = state.reports[0] || null;
+  const batteryReport = state.reports.find(r => r.battery) || null;
+  const est = smartEstimate(state.reports);
+  const [pillClass, pillText] = state.loading && !latest ? ["stale","Finding tag"] : freshness(latest);
+  const stats = latest ? `
+    <div class="stats">
+      <div class="stat"><label>Last seen</label><strong>${esc(relTime(latest.timestamp))}</strong><span>${esc(fmtTime(latest.timestamp))}</span></div>
+      <div class="stat"><label>Accuracy</label><strong>±${est.accuracy} m</strong><span>Smart estimate · ${est.count} report${est.count===1?"":"s"}</span></div>
+      <div class="stat"><label>Battery</label><strong>${esc(batteryReport ? batteryReport.battery : "Unknown")}</strong><span>${state.reports.length} report${state.reports.length===1?"":"s"} found</span></div>
+    </div>` : `
+    <div class="stats">
+      <div class="stat"><label>Last seen</label><strong>Never</strong><span>Waiting for a report</span></div>
+      <div class="stat"><label>Accuracy</label><strong>—</strong><span>No location yet</span></div>
+      <div class="stat"><label>Battery</label><strong>—</strong><span>0 reports found</span></div>
+    </div>`;
+  const history = state.reports.length ? `
+    <section class="history">
+      <div class="history-head"><h2>Recent locations</h2><span>Last ${state.days} day${state.days===1?"":"s"}</span></div>
+      <div class="google-status" style="margin:-4px 0 4px">${esc(googleStatusText())}</div>
+      ${state.reports.slice(0,8).map((r,i)=>`
+        <div class="hist-item ${i>0?"older":""}" data-i="${i}" role="button" tabindex="0">
+          <span class="hist-dot"></span>
+          <div class="hist-main"><strong>${esc(fmtTime(r.timestamp))}${(r.sources||["apple"]).map(s=>`<span class="src-badge src-${s}">${s}</span>`).join("")}</strong>
+          <span>${r.lat.toFixed(5)}, ${r.lon.toFixed(5)}</span></div>
+          <span class="hist-acc">${r.accuracy ? "±"+r.accuracy+" m" : ""}</span>
+        </div>`).join("")}
+    </section>` : `
+    <p class="note">${state.error ? esc(state.error) : "No location reports yet. Keep the tag powered near passing iPhones or Android phones, then refresh."}</p>
+    <p class="note google-status">${esc(googleStatusText())}</p>`;
+  sheet.innerHTML = `
+    <div class="grab"></div>
+    <div class="tag-row">
+      <div class="tag-avatar">
+        <svg width="26" height="26" viewBox="0 0 24 24" fill="none"><path d="M12 21s7-5.5 7-11a7 7 0 1 0-14 0c0 5.5 7 11 7 11Z" stroke="currentColor" stroke-width="1.8"/><circle cx="12" cy="10" r="2.6" fill="currentColor"/></svg>
+      </div>
+      <div>
+        <h2 class="tag-name">${esc(tag.name)}</h2>
+        <div class="tag-sub">${est ? esc(est.lat.toFixed(5)+", "+est.lon.toFixed(5)) : "Waiting for its first location"}</div>
+      </div>
+      <span class="pill ${pillClass}"><span class="pulse"></span>${esc(pillText)}</span>
+    </div>
+    ${stats}
+    <div class="actions">
+      <a class="btn primary" id="directionsBtn" ${latest?"":"disabled"} target="_blank" rel="noopener"
+         href="${est ? "https://www.google.com/maps/dir/?api=1&destination="+est.lat+","+est.lon : "#"}">Directions</a>
+      <button class="btn ghost" id="copyBtn" ${latest?"":"disabled"}>Copy coords</button>
+      <button class="btn ghost" id="shareBtn" ${latest?"":"disabled"}>Share</button>
+    </div>
+    ${history}`;
+  if (latest){
+    $("copyBtn").onclick = async () => {
+      try{ await navigator.clipboard.writeText(est.lat.toFixed(6)+", "+est.lon.toFixed(6)); toast("Coordinates copied"); }
+      catch(e){ toast("Could not copy coordinates"); }
+    };
+    $("shareBtn").onclick = async () => {
+      const text = tag.name + " was last seen here: https://www.google.com/maps?q=" + est.lat + "," + est.lon;
+      if (navigator.share){ try{ await navigator.share({title:tag.name, text}); }catch(e){} }
+      else { try{ await navigator.clipboard.writeText(text); toast("Location link copied"); }catch(e){ toast("Sharing is not available here"); } }
+    };
+  }
+  sheet.querySelectorAll(".hist-item").forEach(el => {
+    const go = () => {
+      const r = state.reports[Number(el.dataset.i)];
+      if (r) map.flyTo([r.lat, r.lon], Math.max(map.getZoom(), 16), {duration:.7});
+    };
+    el.onclick = go;
+    el.onkeydown = (e) => { if (e.key === "Enter") go(); };
+  });
+}
+
+function drawMap(fit){
+  historyLayer.clearLayers();
+  if (mainMarker){ map.removeLayer(mainMarker); mainMarker = null; }
+  if (accuracyCircle){ map.removeLayer(accuracyCircle); accuracyCircle = null; }
+  if (!state.reports.length) return;
+  const latest = state.reports[0];
+  const est = smartEstimate(state.reports);
+  state.reports.slice(0, 25).forEach(r => {
+    L.marker([r.lat, r.lon], {icon:L.divIcon({className:"", html:'<div class="hist-pin"></div>', iconSize:[13,13], iconAnchor:[6,6]})})
+      .bindTooltip(fmtTime(r.timestamp)).addTo(historyLayer);
+  });
+  const trail = state.reports.slice(0,25).map(r => [r.lat, r.lon]).reverse();
+  if (trail.length > 1)
+    L.polyline(trail, {color:"#e4572e", weight:3, opacity:.45, dashArray:"2 7", lineCap:"round"}).addTo(historyLayer);
+  accuracyCircle = L.circle([est.lat, est.lon], {
+    radius: Math.max(est.accuracy, 12), color:"#e4572e", weight:1.5,
+    fillColor:"#e4572e", fillOpacity:.10
+  }).addTo(map);
+  mainMarker = L.marker([est.lat, est.lon], {
+    icon:L.divIcon({className:"", html:'<div class="tag-pin"><i></i></div>', iconSize:[34,34], iconAnchor:[17,30]})
+  }).addTo(map).bindTooltip(state.tag.name + " · " + relTime(latest.timestamp));
+  if (fit) map.flyTo([est.lat, est.lon], Math.max(map.getZoom(), 15), {duration:.8});
+}
+
+/* ---------- Google Find Hub reports (decrypted on your server) ---------- */
+async function fetchGoogleReports(){
+  try{
+    const res = await fetch("/google", {credentials:"include"});
+    if (!res.ok) return {reports:[], meta:{status:"unavailable", lastFetch:null, error:null}};
+    const data = await res.json();
+    const cutoff = Date.now() - state.days*86400000;
+    const reports = ((data && data.reports) || [])
+      .map(r => ({
+        lat:Number(r.lat), lon:Number(r.lon),
+        accuracy: r.accuracy ? Number(r.accuracy) : null,
+        timestamp: new Date(r.timestamp),
+        confidence: 1, battery: null, sources:["google"]
+      }))
+      .filter(r => isFinite(r.lat) && isFinite(r.lon) &&
+                   !isNaN(r.timestamp) && r.timestamp.getTime() >= cutoff);
+    return {reports, meta:{
+      status: (data && data.status) || "ok",
+      lastFetch: (data && data.last_fetch) || null,
+      error: (data && data.error) || null
+    }};
+  }catch(e){
+    return {reports:[], meta:{status:"unavailable", lastFetch:null, error:null}};
+  }
+}
+
+function distMeters(a, b){
+  const dy = (a.lat-b.lat)*111320;
+  const dx = (a.lon-b.lon)*111320*Math.cos(a.lat*Math.PI/180);
+  return Math.hypot(dx, dy);
+}
+
+/* Merge Apple + Google, newest first. Near-identical sightings (within a
+   minute and 50 m) collapse into one entry keeping the sharper accuracy
+   and both source badges. */
+function mergeReports(apple, google){
+  const all = [...apple, ...google].sort((a,b)=> b.timestamp - a.timestamp);
+  const kept = [];
+  for (const r of all){
+    const dup = kept.find(k =>
+      Math.abs(k.timestamp - r.timestamp) <= 60000 && distMeters(k, r) < 50);
+    if (!dup){ kept.push({...r, sources:[...(r.sources||["apple"])]}); continue; }
+    for (const s of (r.sources||[]))
+      if (!dup.sources.includes(s)) dup.sources.push(s);
+    const acc = x => x.accuracy || Infinity;
+    if (acc(r) < acc(dup)){ dup.lat = r.lat; dup.lon = r.lon; dup.accuracy = r.accuracy; }
+    if (!dup.battery && r.battery) dup.battery = r.battery;
+  }
+  return kept;
+}
+
+async function fetchReports(manual){
+  if (!state.tag || state.loading) return;
+  state.loading = true; state.error = null;
+  $("refreshBtn").classList.add("spinning");
+  render();
+  const googlePromise = fetchGoogleReports();
+  const prevApple = state.reports.filter(r => (r.sources||["apple"]).includes("apple"));
+  let appleReports = null, appleError = null;
+  try{
+    const keys = [state.tag.privateKey, ...(state.tag.additionalKeys||[])];
+    const ids = [];
+    for (const k of keys) ids.push(await hashedIdForPrivateKey(k));
+    const res = await fetch("/api", {
+      method:"POST", credentials:"include",
+      headers:{"Content-Type":"application/json"},
+      body: JSON.stringify({ids, days: state.days})
+    });
+    if (res.status === 401) throw new Error("Login expired. Reload the page and sign in again.");
+    if (!res.ok) throw new Error("Server replied " + res.status + ". Try refreshing again.");
+    const data = await res.json();
+    const results = (data && data.results) || [];
+    const keyById = {};
+    ids.forEach((id,i)=> keyById[id] = keys[i]);
+    const seen = new Set(), decrypted = [];
+    for (const r of results){
+      if (!r.payload || seen.has(r.payload)) continue;
+      seen.add(r.payload);
+      try{ decrypted.push(await decryptReport(r.payload, keyById[r.id] || keys[0])); }
+      catch(e){ /* skip undecryptable report */ }
+    }
+    decrypted.sort((a,b)=> b.timestamp - a.timestamp);
+    appleReports = decrypted;
+  }catch(e){
+    appleError = e.message || "Could not reach your server.";
+  }
+  try{
+    const google = await googlePromise;
+    state.google = google.meta;
+    const merged = mergeReports(appleReports || prevApple, google.reports);
+    const firstLoad = !state.reports.length && merged.length;
+    state.reports = merged;
+    state.lastFetch = new Date();
+    if (appleError && !merged.length) state.error = appleError;
+    drawMap(firstLoad);
+    if (manual){
+      if (merged.length) toast("Location updated · " + relTime(merged[0].timestamp));
+      else toast(appleError || "No reports yet");
+    }
+  }finally{
+    state.loading = false;
+    $("refreshBtn").classList.remove("spinning");
+    render();
+  }
+}
+
+/* ---------- saved config on your server ---------- */
+async function saveConfigToServer(){
+  if (!state.tag) return;
+  try{
+    await fetch("/config", {method:"PUT", credentials:"include",
+      headers:{"Content-Type":"application/json"},
+      body: JSON.stringify({tag: state.tag, days: state.days})});
+  }catch(e){ /* local copy still works */ }
+}
+async function loadConfigFromServer(){
+  try{
+    const res = await fetch("/config", {credentials:"include"});
+    if (!res.ok) return false;
+    const data = await res.json();
+    if (data && data.tag && data.tag.privateKey){
+      state.tag = data.tag;
+      if (data.days) state.days = data.days;
+      LS.set("tag", state.tag); LS.set("days", state.days);
+      return true;
+    }
+  }catch(e){}
+  return false;
+}
+async function deleteConfigFromServer(){
+  try{ await fetch("/config", {method:"DELETE", credentials:"include"}); }catch(e){}
+}
+
+/* ---------- import ---------- */
+$("fileInput").addEventListener("change", async (ev) => {
+  const file = ev.target.files[0];
+  ev.target.value = "";
+  if (!file) return;
+  try{
+    const parsed = JSON.parse(await file.text());
+    const device = Array.isArray(parsed) ? parsed[0] : parsed;
+    if (!device || !device.privateKey) throw new Error("That file does not contain a tag key.");
+    state.tag = {
+      name: device.name || "Duobeacon",
+      privateKey: device.privateKey,
+      additionalKeys: device.additionalKeys || []
+    };
+    LS.set("tag", state.tag);
+    saveConfigToServer();
+    state.reports = [];
+    toast(state.tag.name + " added");
+    render(); fetchReports(true);
+  }catch(e){ toast(e.message || "Could not import that file"); }
+});
+
+/* ---------- controls ---------- */
+$("themeBtn").onclick = () => {
+  const next = document.documentElement.dataset.theme === "dark" ? "light" : "dark";
+  document.documentElement.dataset.theme = next;
+  try{ localStorage.setItem("duobeacon.theme", next); }catch(e){}
+  toast(next === "dark" ? "Dark mode on" : "Light mode on");
+};
+$("refreshBtn").onclick = () => fetchReports(true);
+$("locateBtn").onclick = () => {
+  const est = smartEstimate(state.reports);
+  if (est) map.flyTo([est.lat, est.lon], Math.max(map.getZoom(), 16), {duration:.7});
+  else toast(state.tag ? "No location yet" : "Add your tag first");
+};
+$("settingsBtn").onclick = () => {
+  $("tagNameInput").value = state.tag ? state.tag.name : "";
+  $("daysInput").value = String(state.days);
+  $("settingsBack").classList.add("open");
+};
+$("closeSettingsBtn").onclick = () => $("settingsBack").classList.remove("open");
+$("settingsBack").addEventListener("click", (e) => {
+  if (e.target === $("settingsBack")) $("settingsBack").classList.remove("open");
+});
+$("saveSettingsBtn").onclick = () => {
+  if (state.tag){
+    const name = $("tagNameInput").value.trim();
+    if (name) state.tag.name = name;
+    LS.set("tag", state.tag);
+  }
+  state.days = Number($("daysInput").value) || 7;
+  LS.set("days", state.days);
+  saveConfigToServer();
+  $("settingsBack").classList.remove("open");
+  render(); fetchReports(true);
+};
+$("importAgainBtn").onclick = () => { $("settingsBack").classList.remove("open"); $("fileInput").click(); };
+$("removeKeyBtn").onclick = () => {
+  if (!confirm("Remove this tag and its key from this device?")) return;
+  state.tag = null; state.reports = [];
+  LS.del("tag");
+  deleteConfigFromServer();
+  $("settingsBack").classList.remove("open");
+  drawMap(false); render();
+  toast("Tag removed from this device");
+};
+
+render();
+if (navigator.storage && navigator.storage.persist) navigator.storage.persist().catch(()=>{});
+(async () => {
+  const hadLocal = !!state.tag;
+  const loaded = await loadConfigFromServer();
+  if (loaded && !hadLocal) toast("Tag loaded from your saved config");
+  render();
+  if (state.tag) fetchReports(false);
+})();
+setInterval(() => { if (state.tag && !document.hidden) fetchReports(false); }, 60000);
+document.addEventListener("visibilitychange", () => {
+  if (!document.hidden && state.tag) fetchReports(false);
+});
+if ("serviceWorker" in navigator){
+  navigator.serviceWorker.register("sw.js").catch(()=>{});
+}
+</script>
+</body>
+</html>
