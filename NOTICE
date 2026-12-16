@@ -1,0 +1,19 @@
+Duobeacon is a community project built on the shoulders of:
+
+- macless-haystack by dchristl and contributors (AGPL-3.0)
+  https://github.com/dchristl/macless-haystack
+  Apple-side firmware approach, endpoint, and key generation.
+- OpenHaystack by the SEEMOO lab, TU Darmstadt
+  https://github.com/seemoo-lab/openhaystack
+  Original research proving DIY Apple Find My network beacons.
+- GoogleFindMyTools by Leon Boettger and contributors (GPL-3.0)
+  https://github.com/leonboe1/GoogleFindMyTools
+  Google Find Hub protocol implementation and ESP32 FMDN payload format.
+
+This project is licensed under AGPL-3.0 (see LICENSE), consistent with
+the upstream licenses above.
+
+Duobeacon is not affiliated with, endorsed by, or sponsored by Apple Inc.
+or Google LLC. "Find My" is a trademark of Apple Inc. "Find Hub" and
+"Find My Device" are trademarks of Google LLC. Use of these names is
+descriptive only.
