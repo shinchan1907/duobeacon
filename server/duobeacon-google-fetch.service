@@ -1,0 +1,13 @@
+[Unit]
+Description=Duobeacon Google Find Hub fetch (one round)
+After=network-online.target
+Wants=network-online.target
+
+[Service]
+Type=oneshot
+ExecStart=/opt/duobeacon/venv/bin/python3 /opt/duobeacon/google_fetcher.py --fetch
+User=root
+StandardInput=null
+TimeoutStartSec=240
+NoNewPrivileges=true
+PrivateTmp=true
