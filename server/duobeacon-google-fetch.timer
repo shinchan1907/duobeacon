@@ -1,0 +1,11 @@
+[Unit]
+Description=Fetch Google Find Hub reports every 5 minutes
+
+[Timer]
+OnBootSec=2min
+OnUnitActiveSec=5min
+RandomizedDelaySec=30s
+Unit=duobeacon-google-fetch.service
+
+[Install]
+WantedBy=timers.target
