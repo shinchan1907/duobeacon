@@ -1,0 +1,12 @@
+.pio/
+__pycache__/
+*.pyc
+sdkconfig.esp32-*
+output/
+*_devices.json
+*_keyfile
+*.keys
+secrets.json
+config.json
+*.bin
+.env
