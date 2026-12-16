@@ -1,0 +1,16 @@
+[Unit]
+Description=Duobeacon Google Find Hub reports (cached JSON)
+After=network.target
+
+[Service]
+# stdlib only: system python, so a broken venv cannot take /google down
+ExecStart=/usr/bin/python3 /opt/duobeacon/google_fetcher.py --host 127.0.0.1 --port 6181
+Restart=always
+RestartSec=3
+User=root
+StandardInput=null
+NoNewPrivileges=true
+PrivateTmp=true
+
+[Install]
+WantedBy=multi-user.target
